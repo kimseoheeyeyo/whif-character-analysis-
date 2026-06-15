@@ -1,0 +1,36 @@
+-- =====================================================
+-- 목적: WHIF 캐릭터 출처별(신규/이식/수정) 유저 메시지 패턴 분석
+-- 지표: 대화유저수, 유저당 메시지수(참여도), 방당 메시지수(몰입도)
+-- =====================================================
+
+
+WITH src AS (
+  SELECT cid, origin FROM UNNEST([
+    STRUCT('xxxxxxxx-...' AS cid, '신규' AS origin),
+    /* … 캐릭터 N개 (uuid + 신규/이식/수정) 매핑 … */
+  ])
+),
+rooms AS (
+  SELECT cr.id AS room_id, cr.user_id,
+    CASE WHEN origin='신규' THEN '신규' WHEN origin LIKE '%이식%' THEN '이식' ELSE '수정' END AS grp
+  FROM `chat_rooms` cr
+  JOIN src ON src.cid = cr.character_id
+  WHERE cr.is_deleted IS NOT TRUE
+),
+msg AS (
+  SELECT chat_room_id, COUNTIF(sender_type='user') AS user_msgs
+  FROM `messages`
+  WHERE chat_room_id IN (SELECT room_id FROM rooms)
+    AND dt >= 'YYYY-MM-DD'
+    AND is_deleted IS NOT TRUE
+  GROUP BY chat_room_id
+)
+SELECT
+  r.grp AS 출처,
+  COUNT(DISTINCT r.user_id) AS 대화유저수,
+  ROUND(SUM(m.user_msgs)/COUNT(DISTINCT r.user_id), 1) AS 유저당_메시지수,
+  ROUND(SUM(m.user_msgs)/NULLIF(COUNT(DISTINCT r.room_id),0), 1) AS 방당_메시지수
+FROM rooms r
+LEFT JOIN msg m ON m.chat_room_id = r.room_id
+GROUP BY r.grp
+ORDER BY 유저당_메시지수 DESC
