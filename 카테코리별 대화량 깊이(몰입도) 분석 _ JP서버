@@ -34,3 +34,50 @@ FROM rooms r
 LEFT JOIN msg m ON m.chat_room_id = r.room_id
 GROUP BY r.grp
 ORDER BY 유저당_메시지수 DESC
+-- =====================================================
+//0623 빅쿼리 추가
+#!/usr/bin/env python3
+"""JP 크루 vs 일반 JP 캐릭터 대화방 수 분포 비교 (Mann-Whitney)."""
+import sys, csv
+sys.path.insert(0, ".")
+from lib.bq import query_to_df
+from lib.stats import compare_groups
+from lib.output import print_result
+
+crew_ids = []
+with open("../../jp_crew_characters.csv", encoding="utf-8") as f:
+    for row in csv.DictReader(f):
+        if row["jp_reg_date"] <= "2026-06-15":  # 관측 가능 노출분만
+            crew_ids.append(row["jp_char_id"])
+
+ids = ",".join(f"'{i}'" for i in crew_ids)
+sql = f"""
+WITH rooms AS (
+  SELECT character_id, COUNT(DISTINCT id) AS rooms
+  FROM `llm-api-463403.supabase.chat_rooms`
+  WHERE dt = (SELECT MAX(dt) FROM `llm-api-463403.supabase.chat_rooms`) AND is_deleted = FALSE
+  GROUP BY character_id
+),
+crewc AS (SELECT id FROM UNNEST([{ids}]) AS id),
+genc AS (
+  SELECT c.id FROM `llm-api-463403.supabase.characters` c
+  WHERE c.dt = (SELECT MAX(dt) FROM `llm-api-463403.supabase.characters`)
+    AND c.country_code='JP' AND c.is_public AND c.status='active'
+    AND DATE(c.created_at) BETWEEN '2026-05-09' AND '2026-06-16'
+    AND c.id NOT IN (SELECT id FROM crewc)
+),
+allc AS (
+  SELECT id, 'crew' AS grp FROM crewc
+  UNION ALL SELECT id, 'general' AS grp FROM genc
+)
+SELECT a.grp, COALESCE(r.rooms, 0) AS rooms
+FROM allc a LEFT JOIN rooms r ON r.character_id = a.id
+"""
+
+df = query_to_df(sql)
+print(f"n_crew={sum(df.grp=='crew')}, n_general={sum(df.grp=='general')}")
+result = compare_groups(df, "grp", "rooms")
+print_result(result)
+
+
+
