@@ -78,6 +78,9 @@ df = query_to_df(sql)
 print(f"n_crew={sum(df.grp=='crew')}, n_general={sum(df.grp=='general')}")
 result = compare_groups(df, "grp", "rooms")
 print_result(result)
+-- =====================================================
+SQL 빅쿼리 추가 필요!!!!!!!!!!!!!!!
+
 
 
 
